@@ -1,0 +1,26 @@
+# Android / Gradle 构建缓存
+.gradle/
+.kotlin/
+build/
+app/build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# 本机环境与 IDE 配置
+local.properties
+.idea/
+*.iml
+*.hprof
+
+# 严禁上传至公开 Git 仓库的正式签名私钥与密码！
+# （请务必自行在私人网盘或 U 盘备份 keystore/ 目录与 keystore.properties）
+keystore/
+keystore.properties
+*.jks
+*.keystore
+
+# 根目录导出的本地构建产物（通过 GitHub Releases 附件上传，不入源码库）
+/*.apk
+/*.aab
+/release-dist/

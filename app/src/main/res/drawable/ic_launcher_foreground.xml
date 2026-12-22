@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Card / Calendar base -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M30,33C30,29.69 32.69,27 36,27H72C75.31,27 78,29.69 78,33V73C78,76.31 75.31,79 72,79H36C32.69,79 30,76.31 30,73V33Z" />
+    <!-- Top accent header -->
+    <path
+        android:fillColor="#FF14B8A6"
+        android:pathData="M30,33C30,29.69 32.69,27 36,27H72C75.31,27 78,29.69 78,33V42H30V33Z" />
+    <!-- Calendar rings -->
+    <path
+        android:fillColor="#FFE2E8F0"
+        android:pathData="M41,23H45V31H41V23ZM63,23H67V31H63V23Z" />
+    <!-- Trend / Check line inside card -->
+    <path
+        android:strokeColor="#FF1E3A8A"
+        android:strokeWidth="4.5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M39,62L49,53L56,59L69,47" />
+    <!-- Alert / Accent dot -->
+    <path
+        android:fillColor="#FFF59E0B"
+        android:pathData="M69,47m-4,0a4,4 0,1 1,8 0a4,4 0,1 1,-8 0" />
+</vector>

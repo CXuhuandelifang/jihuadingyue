@@ -1,0 +1,3 @@
+• Initial public release v1.3.0 with F-Droid / IzzyOnDroid reproducible-friendly clean build
+• Clean empty ledger on first install with optional one-tap demo showcase loader
+• Full free-trial guard, one-tap subscription cancellation, custom wallet cards, and real-time 8-currency FX converter
