@@ -4,6 +4,6 @@ Key Features:
 • Spotlight Stage Dashboard: Surfaces imminent renewals, expiring free trials, and prepaid card balance shortfalls before a payment gets declined.
 • Custom Payment Wallet: Supports both Prepaid Cards/Wallets (with automatic multi-currency shortfall diagnosis and FX markup simulation) and Credit Autopay cards, with customizable card colors and badges.
 • Free-Trial Guard & One-Tap Cancellation: Guarantees early reminders before free trials convert to paid plans, with one-tap cancellation.
-• Built-in 8-Currency FX Converter: Real-time bidirectional conversion across CNY, USD, HKD, JPY, EUR, GBP, TWD, and SGD with daily/monthly/yearly amortization.
+• Offline 8-Currency FX Converter: Built-in offline reference rates with user-customizable rate overrides across CNY, USD, HKD, JPY, EUR, GBP, TWD, and SGD, instant bidirectional conversion as you type, and daily/monthly/yearly amortization.
 • 6-Month Cashflow Forecast: Visualizes monthly spending peaks and annual renewal spikes.
 • Strictly Offline & Private: Requests zero INTERNET permission, zero ads, and zero trackers. Includes lossless JSON backup/restore and UTF-8 CSV export.
