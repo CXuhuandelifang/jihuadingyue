@@ -14,10 +14,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.jihuadingyue.app.MainActivity
 import com.jihuadingyue.app.R
-import com.jihuadingyue.app.domain.AccountBalanceDiagnosis
 import com.jihuadingyue.app.domain.AccountHealthStatus
-import com.jihuadingyue.app.domain.DueReminderItem
-import com.jihuadingyue.app.domain.DueUrgency
 import com.jihuadingyue.app.domain.formatMoney
 
 object NotificationHelper {
@@ -45,7 +42,7 @@ object NotificationHelper {
         val dueChannel = NotificationChannel(
             CHANNEL_DUE_REMINDER,
             "订阅到期续费提醒",
-            NotificationManager.IMPORTANCE_DEFAULT
+            NotificationManager.IMPORTANCE_HIGH
         ).apply {
             description = "在订阅扣款日前按设定的提前天数发送续费提醒"
         }
@@ -64,6 +61,10 @@ object NotificationHelper {
             NotificationManagerCompat.from(context).areNotificationsEnabled()
         }
     }
+
+    fun channelImportance(context: Context, channel: String): Int =
+        context.getSystemService(NotificationManager::class.java)
+            .getNotificationChannel(channel)?.importance ?: NotificationManager.IMPORTANCE_NONE
 
     fun openSystemNotificationSettings(context: Context) {
         val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
@@ -85,30 +86,25 @@ object NotificationHelper {
         )
     }
 
-    /**
-     * 根据当前账户诊断与到期扫描结果发送系统通知。
-     * 返回实际发出的通知条数。
-     */
-    fun dispatchAlerts(
+    // 只记录通过系统开关与渠道检查、且 notify 调用成功的项目。
+    internal fun dispatchAlerts(
         context: Context,
-        accountDiagnoses: List<AccountBalanceDiagnosis>,
-        dueReminders: List<DueReminderItem>,
-        sendAllClearIfManual: Boolean = false,
-        enableDeficitAlert: Boolean = true,
-        enableTrialAlert: Boolean = true,
-        enableRegularDue: Boolean = true
-    ): Int {
-        if (!hasNotificationPermission(context)) return 0
+        batch: ReminderBatch,
+        manual: Boolean
+    ): Set<String> {
+        if (!hasNotificationPermission(context)) return emptySet()
 
         val manager = NotificationManagerCompat.from(context)
         val pendingIntent = buildContentIntent(context)
-        var sentCount = 0
+        val posted = mutableSetOf<String>()
+        val canAlert = channelImportance(context, CHANNEL_HIGH_ALERT) != NotificationManager.IMPORTANCE_NONE
+        val canRemind = channelImportance(context, CHANNEL_DUE_REMINDER) != NotificationManager.IMPORTANCE_NONE
 
         // 1. 账户余额告警（严重缺口 + 跌破安全水位）
-        val deficitAccounts = accountDiagnoses.filter { it.healthStatus == AccountHealthStatus.DEFICIT }
-        val lowAccounts = accountDiagnoses.filter { it.healthStatus == AccountHealthStatus.BELOW_SAFETY_LINE }
+        val deficitAccounts = batch.balances.filter { it.healthStatus == AccountHealthStatus.DEFICIT }
+        val lowAccounts = batch.balances.filter { it.healthStatus == AccountHealthStatus.BELOW_SAFETY_LINE }
 
-        if (enableDeficitAlert && (deficitAccounts.isNotEmpty() || lowAccounts.isNotEmpty())) {
+        if (canAlert && batch.balances.isNotEmpty()) {
             val title = if (deficitAccounts.isNotEmpty()) {
                 "⚠️ ${deficitAccounts.size} 个扣款账户余额不足！"
             } else {
@@ -143,14 +139,14 @@ object NotificationHelper {
 
             try {
                 manager.notify(NOTIF_ID_BALANCE, notification)
-                sentCount++
+                batch.balances.mapTo(posted) { it.reminderKey() }
             } catch (_: SecurityException) {
             }
         }
 
         // 2. 免费试用即将转正扣费高优告警
-        val trialReminders = dueReminders.filter { it.urgency == DueUrgency.TRIAL_ENDING }
-        if (enableTrialAlert && trialReminders.isNotEmpty()) {
+        val trialReminders = batch.trials
+        if (canAlert && trialReminders.isNotEmpty()) {
             val first = trialReminders.first()
             val dayLabel = if (first.daysUntilDue == 0L) "今天" else "${first.daysUntilDue} 天后"
             val title = "🚨 免费试用即将扣费转正 (${trialReminders.size} 项)"
@@ -171,14 +167,14 @@ object NotificationHelper {
 
             try {
                 manager.notify(NOTIF_ID_TRIAL, notification)
-                sentCount++
+                trialReminders.mapTo(posted) { it.reminderKey() }
             } catch (_: SecurityException) {
             }
         }
 
         // 3. 常规到期与今日扣款提醒
-        val regularReminders = dueReminders.filter { it.urgency != DueUrgency.TRIAL_ENDING }
-        if (enableRegularDue && regularReminders.isNotEmpty()) {
+        val regularReminders = batch.regular
+        if (canRemind && regularReminders.isNotEmpty()) {
             val lines = regularReminders.take(5).map { item ->
                 val tag = when {
                     item.daysUntilDue < 0 -> "已逾期 ${-item.daysUntilDue} 天"
@@ -193,34 +189,42 @@ object NotificationHelper {
                 .setContentTitle("📅 近期有 ${regularReminders.size} 项订阅到期或待确认")
                 .setContentText(lines.first())
                 .setStyle(NotificationCompat.BigTextStyle().bigText(lines.joinToString("\n")))
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
                 .setContentIntent(pendingIntent)
                 .setAutoCancel(true)
                 .build()
 
             try {
                 manager.notify(NOTIF_ID_DUE, notification)
-                sentCount++
+                regularReminders.mapTo(posted) { it.reminderKey() }
             } catch (_: SecurityException) {
             }
         }
 
-        if (sentCount == 0 && sendAllClearIfManual) {
-            val okNotification = NotificationCompat.Builder(context, CHANNEL_DUE_REMINDER)
-                .setSmallIcon(R.drawable.ic_notification)
-                .setContentTitle("✅ 订阅与账户余额巡检正常")
-                .setContentText("所有扣款账户余额充足，近期暂无紧急到期订阅")
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                .setContentIntent(pendingIntent)
-                .setAutoCancel(true)
-                .build()
-            try {
-                manager.notify(NOTIF_ID_MANUAL_OK, okNotification)
-                sentCount++
-            } catch (_: SecurityException) {
-            }
-        }
+        if (manual && batch.isEmpty) postTest(context, background = false)
+        return posted
+    }
 
-        return sentCount
+    internal fun postTest(context: Context, background: Boolean): String {
+        if (!hasNotificationPermission(context) || !NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            return "系统通知权限已关闭"
+        }
+        if (channelImportance(context, CHANNEL_DUE_REMINDER) == NotificationManager.IMPORTANCE_NONE) {
+            return "续费通知渠道已关闭"
+        }
+        val notification = NotificationCompat.Builder(context, CHANNEL_DUE_REMINDER)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(if (background) "计划订阅 · 后台测试" else "计划订阅 · 测试推送")
+            .setContentText(if (background) "延时任务已执行，常规续费通知渠道可用" else "常规通知渠道可用，当前开启的提醒类别中暂无待推送项目")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(buildContentIntent(context))
+            .setAutoCancel(true)
+            .build()
+        return try {
+            NotificationManagerCompat.from(context).notify(NOTIF_ID_MANUAL_OK, notification)
+            "已向系统提交通知"
+        } catch (_: SecurityException) {
+            "系统拒绝发送通知"
+        }
     }
 }

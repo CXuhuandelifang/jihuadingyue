@@ -51,6 +51,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.jihuadingyue.app.data.local.PaymentAccountEntity
 import com.jihuadingyue.app.data.local.SubscriptionEntity
 import com.jihuadingyue.app.notification.NotificationHelper
+import com.jihuadingyue.app.notification.SubscriptionCheckWorker
 import com.jihuadingyue.app.ui.MainViewModel
 import com.jihuadingyue.app.ui.components.AccountEditorDialog
 import com.jihuadingyue.app.ui.components.PresetSubscriptionTemplate
@@ -79,6 +80,13 @@ import com.jihuadingyue.app.ui.theme.StageNavIndicator
 import java.time.LocalDate
 
 class MainActivity : ComponentActivity() {
+    override fun onStart() {
+        super.onStart()
+        (application as JiHuaApp).lastForegroundAt = System.currentTimeMillis()
+        // 返回前台时补查，交由同一个 Worker 协调提醒和自动入账。
+        SubscriptionCheckWorker.triggerImmediateInspection(this, forceManual = false)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -151,14 +159,16 @@ fun JiHuaMainApp(viewModel: MainViewModel) {
         }
     }
 
+    var testingNotification by rememberSaveable { mutableStateOf(false) }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         if (granted) {
-            viewModel.triggerManualCheck(context)
+            SubscriptionCheckWorker.triggerImmediateInspection(context, forceManual = testingNotification)
         } else {
             viewModel.emitMessage("未授予系统通知权限，你仍可在应用首页查看所有到期与余额告警")
         }
+        testingNotification = false
     }
 
     var askedPermissionOnce by rememberSaveable { mutableStateOf(false) }
@@ -201,6 +211,7 @@ fun JiHuaMainApp(viewModel: MainViewModel) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             !NotificationHelper.hasNotificationPermission(context)
         ) {
+            testingNotification = true
             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
         } else {
             viewModel.triggerManualCheck(context)

@@ -1,5 +1,9 @@
 package com.jihuadingyue.app.ui.screens
 
+import android.app.ActivityManager
+import android.app.NotificationManager
+import android.os.Build
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -38,6 +42,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,9 +60,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.jihuadingyue.app.JiHuaApp
 import com.jihuadingyue.app.data.model.CurrencyCode
 import com.jihuadingyue.app.data.preferences.AppThemeMode
+import com.jihuadingyue.app.BuildConfig
 import com.jihuadingyue.app.notification.NotificationHelper
+import com.jihuadingyue.app.notification.SubscriptionCheckWorker
 import com.jihuadingyue.app.ui.AppUiState
 import com.jihuadingyue.app.ui.theme.CoralAccent
 import com.jihuadingyue.app.ui.theme.HealthyGreen
@@ -75,6 +85,11 @@ import com.jihuadingyue.app.ui.theme.StageInputWell
 import com.jihuadingyue.app.ui.theme.StageMistCanvas
 import com.jihuadingyue.app.ui.theme.StagePureWhite
 import com.jihuadingyue.app.ui.theme.StageSubtleFill
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.abs
 
@@ -107,7 +122,18 @@ fun SettingsScreen(
     val context = LocalContext.current
     val settings = uiState.settings
     val rates = uiState.rates
-    val hasSystemNotifPerm = remember(context) { NotificationHelper.hasNotificationPermission(context) }
+    val app = context.applicationContext as? JiHuaApp
+    var foregroundAt by remember { mutableStateOf(0L) }
+    var hasSystemNotifPerm by remember { mutableStateOf(false) }
+    var dueImportance by remember { mutableStateOf(NotificationManager.IMPORTANCE_NONE) }
+    var alertImportance by remember { mutableStateOf(NotificationManager.IMPORTANCE_NONE) }
+    LifecycleResumeEffect(context) {
+        foregroundAt = app?.lastForegroundAt ?: 0L
+        hasSystemNotifPerm = NotificationHelper.hasNotificationPermission(context)
+        dueImportance = NotificationHelper.channelImportance(context, NotificationHelper.CHANNEL_DUE_REMINDER)
+        alertImportance = NotificationHelper.channelImportance(context, NotificationHelper.CHANNEL_HIGH_ALERT)
+        onPauseOrDispose { }
+    }
 
     var showBudgetDialog by remember { mutableStateOf(false) }
     var budgetInputText by remember { mutableStateOf(settings.monthlyBudgetCapCny.toInt().toString()) }
@@ -201,7 +227,7 @@ fun SettingsScreen(
                     shadowElevation = 0.dp
                 ) {
                     Text(
-                        text = "v1.2.1 · 离线版",
+                        text = "v${BuildConfig.VERSION_NAME} · 离线版",
                         style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -392,16 +418,85 @@ fun SettingsScreen(
                 SettingsSwitchRow(
                     title = "后台自动巡检",
                     subtitle = if (hasSystemNotifPerm) {
-                        "系统通知已授权 · 每日后台自动巡检"
+                        "系统通知已授权 · 约每 3 小时检查一次，省电策略可能延迟执行"
                     } else {
                         "系统通知未授权 · 点「测试推送」可申请开启"
                     },
                     checked = settings.notificationsEnabled,
-                    onCheckedChange = onToggleNotifications,
-                    trailingActionLabel = "测试推送",
-                    onTrailingAction = onTestNotification,
-                    secondActionLabel = "通知渠道",
-                    onSecondAction = onOpenSystemNotificationSettings
+                    onCheckedChange = onToggleNotifications
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Button(onClick = onTestNotification, modifier = Modifier.weight(1f)) {
+                        Text("测试推送")
+                    }
+                    OutlinedButton(onClick = onOpenSystemNotificationSettings, modifier = Modifier.weight(1f)) {
+                        Text("通知渠道")
+                    }
+                }
+                TextButton(
+                    enabled = hasSystemNotifPerm && dueImportance != NotificationManager.IMPORTANCE_NONE,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { SubscriptionCheckWorker.scheduleBackgroundTest(context) }
+                ) { Text("1 分钟后测试后台通知") }
+                if (app != null) {
+                    val test by remember(app) { SubscriptionCheckWorker.backgroundTestStatus(app) }
+                        .collectAsStateWithLifecycle(initialValue = null)
+                    val due = test?.dueAt
+                    var startNote by remember(foregroundAt, due) { mutableStateOf("") }
+                    LaunchedEffect(foregroundAt, due) {
+                        if (due != null && foregroundAt >= due && Build.VERSION.SDK_INT >= 35) {
+                            val stopped = withContext(Dispatchers.IO) {
+                                runCatching {
+                                    app.getSystemService(ActivityManager::class.java)
+                                        .getHistoricalProcessStartReasons(1).firstOrNull()?.wasForceStopped()
+                                }.getOrNull()
+                            }
+                            startNote = when (stopped) {
+                                true -> "\n系统记录：最近一次启动前应用处于强行停止状态"
+                                false -> "\n最近一次启动记录未标记强行停止"
+                                null -> "\n未获取到系统启动记录"
+                            }
+                        }
+                    }
+                    Text(
+                        text = test?.let { it.describe(foregroundAt) + startNote }
+                            ?: "点上方按钮，看到「已排队」后返回桌面。系统省电时可能延迟。",
+                        fontSize = 13.sp,
+                        lineHeight = 19.sp,
+                        color = StageInkPrimary
+                    )
+                    if (Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true) ||
+                        Build.BRAND.equals("Redmi", ignoreCase = true)
+                    ) {
+                        Text(
+                            text = "一键清理后收不到？请为「${context.getString(com.jihuadingyue.app.R.string.app_name)}」单独开启自启动，并在手机管家的加速设置中锁定后台应用。",
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            color = StageInkSecondary
+                        )
+                    }
+                }
+                val lastCheck = if (settings.lastPeriodicCheckMillis == 0L) "暂无记录" else {
+                    Instant.ofEpochMilli(settings.lastPeriodicCheckMillis).atZone(ZoneId.systemDefault())
+                        .format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))
+                }
+                Text(
+                    text = buildString {
+                        append("上次周期巡检：$lastCheck")
+                        if (hasSystemNotifPerm) {
+                            if (dueImportance == NotificationManager.IMPORTANCE_NONE) {
+                                append("\n续费通知渠道已关闭，请在「通知渠道」中开启")
+                            } else if (dueImportance < NotificationManager.IMPORTANCE_HIGH) {
+                                append("\n续费提醒可能只在通知栏显示。需要横幅时，请在「通知渠道」中开启悬浮通知")
+                            }
+                            if (alertImportance == NotificationManager.IMPORTANCE_NONE) {
+                                append("\n余额与试用告警渠道已关闭，请在「通知渠道」中开启")
+                            }
+                        }
+                    },
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp,
+                    color = StageInkSecondary
                 )
 
                 GroupDivider()
@@ -639,8 +734,8 @@ fun SettingsScreen(
 
                 SettingsNavRow(
                     title = "更新记录",
-                    subtitle = "查看 v1.0.0 至 v1.3.0 各版本演进日志",
-                    trailingBadge = "v1.3.0",
+                    subtitle = "查看 v1.0.0 至 v${BuildConfig.VERSION_NAME} 各版本演进日志",
+                    trailingBadge = "v${BuildConfig.VERSION_NAME}",
                     onClick = { onOpenSubRoute(SettingsSubRoute.CHANGELOG) }
                 )
 
@@ -658,7 +753,7 @@ fun SettingsScreen(
         // 底部离线隐私铭牌
         item {
             Text(
-                text = "计划订阅 v1.3.0 · 未声明 INTERNET 联网权限 · 数据仅存于本机",
+                text = "计划订阅 v${BuildConfig.VERSION_NAME} · 未声明 INTERNET 联网权限 · 数据仅存于本机",
                 fontSize = 11.sp,
                 color = StageInkMuted,
                 textAlign = TextAlign.Center,
@@ -771,9 +866,7 @@ private fun SettingsSwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     trailingActionLabel: String? = null,
-    onTrailingAction: (() -> Unit)? = null,
-    secondActionLabel: String? = null,
-    onSecondAction: (() -> Unit)? = null
+    onTrailingAction: (() -> Unit)? = null
 ) {
     val isDark = LocalIsDarkTheme.current
     Row(
@@ -805,23 +898,6 @@ private fun SettingsSwitchRow(
                     ) {
                         Text(
                             text = trailingActionLabel,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = StageInkSecondary,
-                            maxLines = 1
-                        )
-                    }
-                }
-                if (secondActionLabel != null && onSecondAction != null) {
-                    Box(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(StageSubtleFill)
-                            .clickable(onClick = onSecondAction)
-                            .padding(horizontal = 8.dp, vertical = 2.dp)
-                    ) {
-                        Text(
-                            text = secondActionLabel,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = StageInkSecondary,

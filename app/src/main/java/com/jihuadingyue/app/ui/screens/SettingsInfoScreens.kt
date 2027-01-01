@@ -68,6 +68,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
+import com.jihuadingyue.app.BuildConfig
 import com.jihuadingyue.app.notification.NotificationHelper
 import com.jihuadingyue.app.ui.AppUiState
 import com.jihuadingyue.app.ui.theme.HealthyGreen
@@ -125,7 +126,7 @@ private val BuiltInFaqItems = listOf(
     FaqGuideItem(
         tag = "后台通知送达",
         question = "手机锁屏后收不到到期或差额提醒通知怎么办？",
-        answer = "请在「设置 → 通知与提醒」中确认系统通知权限显示「已授权」，可点「测试推送」立即验证。部分国产定制系统（HyperOS / OriginOS / ColorOS / HarmonyOS）默认限制后台定时任务，建议在系统应用详情中将本应用的省电策略设为「无限制」或允许自启动。"
+        answer = "在底部「设置」中找到「通知与到期提醒」，开启后台自动巡检并点「测试推送」。如果通知栏里有消息但没弹窗，请点「通知渠道」检查对应类别的悬浮通知。如果测试能收到，但上次周期巡检时间长期未更新，请检查系统应用详情中的自启动和后台省电限制。系统可能延后执行周期任务，返回应用时也会补查。"
     ),
     FaqGuideItem(
         tag = "换机无损迁移",
@@ -144,9 +145,20 @@ private data class ChangelogRelease(
 
 private val AppReleaseHistory = listOf(
     ChangelogRelease(
+        version = "v1.3.1",
+        date = "2027-01-01",
+        isLatest = true,
+        headline = "修复当天自动入账时的提醒遗漏，新增后台通知测试",
+        items = listOf(
+            "自动入账前保留当天到期和试用转正信息，避免扣款日顺延后漏发提醒",
+            "按订阅和账户分别去重，保存订阅或返回应用时补查提醒",
+            "在设置中查看上次周期巡检时间，或安排一分钟后的通知测试并核对执行结果"
+        )
+    ),
+    ChangelogRelease(
         version = "v1.3.0",
         date = "2026-12-22",
-        isLatest = true,
+        isLatest = false,
         headline = "公开发行正式版：专属正式签名、清爽首装引导与开源商店合规纯净包",
         items = listOf(
             "切换至专属正式发布签名证书（支持 v1 / v2 / v3 全签名方案），移除构建加密依赖块以 100% 满足 F-Droid / IzzyOnDroid 纯净审计标准",
@@ -456,7 +468,7 @@ fun ReportIssueScreen(
     val diagnosticBlock = remember(settings, uiState.subscriptions.size, uiState.accounts.size, hasNotifPerm) {
         buildString {
             appendLine("--- 脱敏运行环境快照（不含金额与卡号） ---")
-            appendLine("应用版本：计划订阅 v1.3.0 (Build 6)")
+            appendLine("应用版本：计划订阅 v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})")
             appendLine("设备系统：Android ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT}) · ${Build.MANUFACTURER} ${Build.MODEL}")
             appendLine("外观字号：${settings.themeMode.labelCn}模式 · 字号 ${(settings.fontScale * 100).toInt()}%")
             appendLine("通知状态：系统权限${if (hasNotifPerm) "已授权" else "未授权"} · 巡检开关${if (settings.notificationsEnabled) "开启" else "关闭"}")
@@ -650,7 +662,7 @@ fun ReportIssueScreen(
                                     val report = buildFullReport()
                                     val sendIntent = Intent(Intent.ACTION_SEND).apply {
                                         type = "text/plain"
-                                        putExtra(Intent.EXTRA_SUBJECT, "【计划订阅 v1.3.0 反馈】$selectedType")
+                                        putExtra(Intent.EXTRA_SUBJECT, "【计划订阅 v${BuildConfig.VERSION_NAME} 反馈】$selectedType")
                                         putExtra(Intent.EXTRA_TEXT, report)
                                     }
                                     val chooser = Intent.createChooser(sendIntent, "选择发送反馈的应用").apply {
@@ -695,7 +707,7 @@ fun ChangelogScreen(
         item {
             SubPageTopBar(
                 title = "更新记录",
-                badgeText = "当前 v1.3.0",
+                badgeText = "当前 v${BuildConfig.VERSION_NAME}",
                 onBack = onBack
             )
         }
@@ -889,7 +901,7 @@ fun AboutAppScreen(
                                     color = StageSubtleFill
                                 ) {
                                     Text(
-                                        text = "v1.3.0",
+                                        text = "v${BuildConfig.VERSION_NAME}",
                                         style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
@@ -904,7 +916,7 @@ fun AboutAppScreen(
                                 color = StageInkMuted
                             )
                             Text(
-                                text = "包名 com.jihuadingyue.app · Build 6",
+                                text = "包名 ${BuildConfig.APPLICATION_ID} · Build ${BuildConfig.VERSION_CODE}",
                                 style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
                                 fontSize = 11.sp,
                                 color = StageInkMuted

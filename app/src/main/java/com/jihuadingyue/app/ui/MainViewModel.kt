@@ -56,7 +56,8 @@ data class AppUiState(
 
 class MainViewModel(
     private val repository: SubscriptionRepository,
-    private val preferences: UserPreferencesRepository
+    private val preferences: UserPreferencesRepository,
+    private val requestInspection: () -> Unit
 ) : ViewModel() {
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
@@ -121,6 +122,7 @@ class MainViewModel(
         viewModelScope.launch {
             val isNew = sub.id == 0L
             repository.saveSubscription(sub)
+            requestInspection()
             _messages.emit(if (isNew) "已添加订阅「${sub.name}」" else "已保存「${sub.name}」修改")
         }
     }
@@ -149,6 +151,7 @@ class MainViewModel(
                 if (nextStatus == SubscriptionStatus.PAUSED) "已暂停「${sub.name}」"
                 else "已恢复「${sub.name}」"
             )
+            if (nextStatus == SubscriptionStatus.ACTIVE) requestInspection()
         }
     }
 
@@ -177,6 +180,7 @@ class MainViewModel(
         viewModelScope.launch {
             val isNew = account.id == 0L
             repository.saveAccount(account)
+            requestInspection()
             _messages.emit(if (isNew) "已新增账户「${account.name}」" else "已更新账户「${account.name}」")
         }
     }
@@ -191,6 +195,7 @@ class MainViewModel(
     fun adjustAccountBalance(account: PaymentAccountEntity, delta: Double) {
         viewModelScope.launch {
             repository.adjustAccountBalance(account.id, delta)
+            requestInspection()
             val action = if (delta >= 0) "充值入账" else "调减余额"
             _messages.emit("「${account.name}」已$action")
         }
@@ -199,6 +204,7 @@ class MainViewModel(
     fun setExactAccountBalance(account: PaymentAccountEntity, newBalance: Double) {
         viewModelScope.launch {
             repository.saveAccount(account.copy(balance = CurrencyRates.round2(newBalance)))
+            requestInspection()
             _messages.emit("已校准「${account.name}」当前余额")
         }
     }
@@ -228,30 +234,35 @@ class MainViewModel(
     fun setNotificationsEnabled(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setNotificationsEnabled(enabled)
+            if (enabled) requestInspection()
         }
     }
 
     fun setNotifyDeficitAlert(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setNotifyDeficitAlert(enabled)
+            if (enabled) requestInspection()
         }
     }
 
     fun setNotifyTrialAlert(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setNotifyTrialAlert(enabled)
+            if (enabled) requestInspection()
         }
     }
 
     fun setNotifyRegularDue(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setNotifyRegularDue(enabled)
+            if (enabled) requestInspection()
         }
     }
 
     fun setBalanceLookaheadDays(days: Int) {
         viewModelScope.launch {
             preferences.setBalanceLookaheadDays(days)
+            requestInspection()
             _messages.emit("余额告警窗口已调整为未来 $days 天")
         }
     }
@@ -273,6 +284,7 @@ class MainViewModel(
     fun setTrialExtraGuard(enabled: Boolean) {
         viewModelScope.launch {
             preferences.setTrialExtraGuard(enabled)
+            if (enabled) requestInspection()
         }
     }
 
@@ -343,7 +355,7 @@ class MainViewModel(
 
     fun triggerManualCheck(context: Context) {
         SubscriptionCheckWorker.triggerImmediateInspection(context, forceManual = true)
-        _messages.tryEmit("已执行余额与到期巡检，请查看系统通知栏")
+        _messages.tryEmit("已安排测试推送，请查看系统通知栏")
     }
 
     fun exportBackupToUri(context: Context, uri: Uri) {
@@ -373,6 +385,7 @@ class MainViewModel(
                 }
                 repository.importBackupJson(raw, replaceExisting = replaceExisting)
             }.onSuccess { payload ->
+                requestInspection()
                 _messages.emit(
                     "✅ 导入成功：${payload.subscriptions.size} 项订阅、${payload.accounts.size} 个账户、${payload.billingRecords.size} 条流水"
                 )
@@ -399,7 +412,9 @@ class MainViewModel(
     class Factory(private val app: JiHuaApp) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T {
-            return MainViewModel(app.repository, app.preferences) as T
+            return MainViewModel(app.repository, app.preferences) {
+                SubscriptionCheckWorker.inspectAfterEdit(app)
+            } as T
         }
     }
 }

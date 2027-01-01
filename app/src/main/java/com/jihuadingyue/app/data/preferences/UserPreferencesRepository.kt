@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.jihuadingyue.app.data.model.CurrencyCode
 import com.jihuadingyue.app.domain.CurrencyRates
@@ -51,7 +52,9 @@ data class AppSettings(
     val privacyMaskAmounts: Boolean = false,
     val customRates: Map<String, Double> = emptyMap(),
     val demoSeeded: Boolean = false,
-    val lastNotifiedEpochDay: Long = -1L
+    val lastNotifiedEpochDay: Long = -1L,
+    val notifiedItems: Set<String> = emptySet(),
+    val lastPeriodicCheckMillis: Long = 0L
 ) {
     fun toCurrencyRates(): CurrencyRates {
         val map = customRates.mapNotNull { (code, value) ->
@@ -86,6 +89,8 @@ class UserPreferencesRepository(private val context: Context) {
         val CUSTOM_RATES_JSON = stringPreferencesKey("custom_rates_json")
         val DEMO_SEEDED = booleanPreferencesKey("demo_seeded")
         val LAST_NOTIFIED_EPOCH_DAY = longPreferencesKey("last_notified_epoch_day")
+        val NOTIFIED_ITEMS = stringSetPreferencesKey("notified_items")
+        val LAST_PERIODIC_CHECK = longPreferencesKey("last_periodic_check")
     }
 
     val settingsFlow: Flow<AppSettings> = context.dataStore.data.map { prefs ->
@@ -111,7 +116,9 @@ class UserPreferencesRepository(private val context: Context) {
             privacyMaskAmounts = prefs[Keys.PRIVACY_MASK_AMOUNTS] ?: false,
             customRates = parsedRates,
             demoSeeded = prefs[Keys.DEMO_SEEDED] ?: false,
-            lastNotifiedEpochDay = prefs[Keys.LAST_NOTIFIED_EPOCH_DAY] ?: -1L
+            lastNotifiedEpochDay = prefs[Keys.LAST_NOTIFIED_EPOCH_DAY] ?: -1L,
+            notifiedItems = prefs[Keys.NOTIFIED_ITEMS].orEmpty(),
+            lastPeriodicCheckMillis = prefs[Keys.LAST_PERIODIC_CHECK] ?: 0L
         )
     }
 
@@ -196,7 +203,14 @@ class UserPreferencesRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.DEMO_SEEDED] = true }
     }
 
-    suspend fun setLastNotifiedEpochDay(epochDay: Long) {
-        context.dataStore.edit { it[Keys.LAST_NOTIFIED_EPOCH_DAY] = epochDay }
+    suspend fun recordInspection(epochDay: Long, posted: Set<String>, periodic: Boolean) {
+        context.dataStore.edit { prefs ->
+            if (periodic) prefs[Keys.LAST_PERIODIC_CHECK] = System.currentTimeMillis()
+            val previous = if (prefs[Keys.LAST_NOTIFIED_EPOCH_DAY] == epochDay) {
+                prefs[Keys.NOTIFIED_ITEMS].orEmpty()
+            } else emptySet()
+            prefs[Keys.LAST_NOTIFIED_EPOCH_DAY] = epochDay
+            prefs[Keys.NOTIFIED_ITEMS] = previous + posted
+        }
     }
 }

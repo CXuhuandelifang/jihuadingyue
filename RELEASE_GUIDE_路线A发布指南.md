@@ -11,7 +11,7 @@
    - **Public / Private**：选 **`Public`**（公开仓库才能免费上 F-Droid / IzzyOnDroid，且 `.gitignore` 已自动保护你的私钥绝不上传！）
    - 不要勾选 `Add a README file`（本地已经为你写好了带五张截图的精美 `README.md`），直接点 **`Create repository`**。
 
-2. 在项目根目录 `d:\antigravityprogect\app\jihuadingyue` 打开终端，依次执行以下命令推送源码：
+2. 在项目根目录打开终端，依次执行以下命令推送源码：
    ```powershell
    git init
    git add .

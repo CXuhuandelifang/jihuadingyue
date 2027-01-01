@@ -12,6 +12,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 class JiHuaApp : Application() {
+    var lastForegroundAt: Long = 0L
+        internal set
 
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -29,7 +31,6 @@ class JiHuaApp : Application() {
         appScope.launch {
             // 公开发行版首次安装默认保持清爽空白账本；用户可在首页空状态或设置中主动一键载入示例体验
             preferences.markDemoSeeded()
-            repository.processAutoDeductions()
         }
     }
 }
