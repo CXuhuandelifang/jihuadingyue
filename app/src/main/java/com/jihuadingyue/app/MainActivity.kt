@@ -82,7 +82,7 @@ import java.time.LocalDate
 class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
-        (application as JiHuaApp).lastForegroundAt = System.currentTimeMillis()
+        if (BuildConfig.DEBUG) (application as JiHuaApp).lastForegroundAt = System.currentTimeMillis()
         // 返回前台时补查，交由同一个 Worker 协调提醒和自动入账。
         SubscriptionCheckWorker.triggerImmediateInspection(this, forceManual = false)
     }

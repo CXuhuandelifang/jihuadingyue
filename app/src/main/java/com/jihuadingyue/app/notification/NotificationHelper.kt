@@ -12,6 +12,7 @@ import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.jihuadingyue.app.BuildConfig
 import com.jihuadingyue.app.MainActivity
 import com.jihuadingyue.app.R
 import com.jihuadingyue.app.domain.AccountHealthStatus
@@ -214,8 +215,8 @@ object NotificationHelper {
         }
         val notification = NotificationCompat.Builder(context, CHANNEL_DUE_REMINDER)
             .setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle(if (background) "计划订阅 · 后台测试" else "计划订阅 · 测试推送")
-            .setContentText(if (background) "延时任务已执行，常规续费通知渠道可用" else "常规通知渠道可用，当前开启的提醒类别中暂无待推送项目")
+            .setContentTitle(if (BuildConfig.DEBUG && background) "计划订阅 · 后台测试" else "计划订阅 · 测试推送")
+            .setContentText(if (BuildConfig.DEBUG && background) "延时任务已执行，常规续费通知渠道可用" else "通知正常，当前没有需要提醒的项目")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setContentIntent(buildContentIntent(context))
             .setAutoCancel(true)

@@ -12,6 +12,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.jihuadingyue.app.BuildConfig
 import com.jihuadingyue.app.data.model.CurrencyCode
 import com.jihuadingyue.app.domain.CurrencyRates
 import kotlinx.coroutines.flow.Flow
@@ -118,7 +119,7 @@ class UserPreferencesRepository(private val context: Context) {
             demoSeeded = prefs[Keys.DEMO_SEEDED] ?: false,
             lastNotifiedEpochDay = prefs[Keys.LAST_NOTIFIED_EPOCH_DAY] ?: -1L,
             notifiedItems = prefs[Keys.NOTIFIED_ITEMS].orEmpty(),
-            lastPeriodicCheckMillis = prefs[Keys.LAST_PERIODIC_CHECK] ?: 0L
+            lastPeriodicCheckMillis = if (BuildConfig.DEBUG) prefs[Keys.LAST_PERIODIC_CHECK] ?: 0L else 0L
         )
     }
 
@@ -205,7 +206,7 @@ class UserPreferencesRepository(private val context: Context) {
 
     suspend fun recordInspection(epochDay: Long, posted: Set<String>, periodic: Boolean) {
         context.dataStore.edit { prefs ->
-            if (periodic) prefs[Keys.LAST_PERIODIC_CHECK] = System.currentTimeMillis()
+            if (BuildConfig.DEBUG && periodic) prefs[Keys.LAST_PERIODIC_CHECK] = System.currentTimeMillis()
             val previous = if (prefs[Keys.LAST_NOTIFIED_EPOCH_DAY] == epochDay) {
                 prefs[Keys.NOTIFIED_ITEMS].orEmpty()
             } else emptySet()

@@ -10,6 +10,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
+import com.jihuadingyue.app.BuildConfig
 import com.jihuadingyue.app.JiHuaApp
 import com.jihuadingyue.app.domain.SubscriptionEngine
 import kotlinx.coroutines.flow.first
@@ -26,6 +27,8 @@ class SubscriptionCheckWorker(
 
     override suspend fun doWork(): Result = inspectionLock.withLock {
         if (inputData.getBoolean(KEY_BACKGROUND_TEST, false)) {
+            // 升级时旧版可能仍有排队的诊断任务，正式版直接结束，不发送通知或入账。
+            if (!BuildConfig.DEBUG) return Result.success()
             val executedAt = System.currentTimeMillis()
             val result = NotificationHelper.postTest(applicationContext, background = true)
             return Result.success(workDataOf(KEY_EXECUTED to executedAt, KEY_OUTCOME to result))
@@ -34,7 +37,7 @@ class SubscriptionCheckWorker(
         val repository = app.repository
         val settings = app.preferences.getSnapshot()
         val manual = inputData.getBoolean(KEY_FORCE_MANUAL, false)
-        val periodic = inputData.getBoolean(KEY_PERIODIC, false)
+        val periodic = BuildConfig.DEBUG && inputData.getBoolean(KEY_PERIODIC, false)
         val today = LocalDate.now()
         val day = today.toEpochDay()
 
@@ -97,7 +100,8 @@ class SubscriptionCheckWorker(
             WorkManager.getInstance(context).enqueue(request)
         }
 
-        fun scheduleBackgroundTest(context: Context) {
+        internal fun scheduleBackgroundTest(context: Context) {
+            if (!BuildConfig.DEBUG) return
             val dueAt = System.currentTimeMillis() + TimeUnit.MINUTES.toMillis(1)
             val request = OneTimeWorkRequestBuilder<SubscriptionCheckWorker>()
                 .setInputData(workDataOf(KEY_BACKGROUND_TEST to true))

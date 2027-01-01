@@ -122,13 +122,10 @@ fun SettingsScreen(
     val context = LocalContext.current
     val settings = uiState.settings
     val rates = uiState.rates
-    val app = context.applicationContext as? JiHuaApp
-    var foregroundAt by remember { mutableStateOf(0L) }
     var hasSystemNotifPerm by remember { mutableStateOf(false) }
     var dueImportance by remember { mutableStateOf(NotificationManager.IMPORTANCE_NONE) }
     var alertImportance by remember { mutableStateOf(NotificationManager.IMPORTANCE_NONE) }
     LifecycleResumeEffect(context) {
-        foregroundAt = app?.lastForegroundAt ?: 0L
         hasSystemNotifPerm = NotificationHelper.hasNotificationPermission(context)
         dueImportance = NotificationHelper.channelImportance(context, NotificationHelper.CHANNEL_DUE_REMINDER)
         alertImportance = NotificationHelper.channelImportance(context, NotificationHelper.CHANNEL_HIGH_ALERT)
@@ -417,10 +414,14 @@ fun SettingsScreen(
             SettingsCardGroup(title = "通知与到期提醒") {
                 SettingsSwitchRow(
                     title = "后台自动巡检",
-                    subtitle = if (hasSystemNotifPerm) {
-                        "系统通知已授权 · 约每 3 小时检查一次，省电策略可能延迟执行"
-                    } else {
-                        "系统通知未授权 · 点「测试推送」可申请开启"
+                    subtitle = when {
+                        !hasSystemNotifPerm -> "请先开启系统通知"
+                        settings.notifyRegularDue && dueImportance == NotificationManager.IMPORTANCE_NONE ->
+                            "请在「通知渠道」中开启续费提醒"
+                        (settings.notifyDeficitAlert || settings.notifyTrialAlert) &&
+                            alertImportance == NotificationManager.IMPORTANCE_NONE ->
+                            "请在「通知渠道」中开启余额与试用提醒"
+                        else -> "自动检查订阅到期日和账户余额"
                     },
                     checked = settings.notificationsEnabled,
                     onCheckedChange = onToggleNotifications
@@ -433,77 +434,18 @@ fun SettingsScreen(
                         Text("通知渠道")
                     }
                 }
-                TextButton(
-                    enabled = hasSystemNotifPerm && dueImportance != NotificationManager.IMPORTANCE_NONE,
-                    modifier = Modifier.fillMaxWidth(),
-                    onClick = { SubscriptionCheckWorker.scheduleBackgroundTest(context) }
-                ) { Text("1 分钟后测试后台通知") }
-                if (app != null) {
-                    val test by remember(app) { SubscriptionCheckWorker.backgroundTestStatus(app) }
-                        .collectAsStateWithLifecycle(initialValue = null)
-                    val due = test?.dueAt
-                    var startNote by remember(foregroundAt, due) { mutableStateOf("") }
-                    LaunchedEffect(foregroundAt, due) {
-                        if (due != null && foregroundAt >= due && Build.VERSION.SDK_INT >= 35) {
-                            val stopped = withContext(Dispatchers.IO) {
-                                runCatching {
-                                    app.getSystemService(ActivityManager::class.java)
-                                        .getHistoricalProcessStartReasons(1).firstOrNull()?.wasForceStopped()
-                                }.getOrNull()
-                            }
-                            startNote = when (stopped) {
-                                true -> "\n系统记录：最近一次启动前应用处于强行停止状态"
-                                false -> "\n最近一次启动记录未标记强行停止"
-                                null -> "\n未获取到系统启动记录"
-                            }
-                        }
-                    }
-                    Text(
-                        text = test?.let { it.describe(foregroundAt) + startNote }
-                            ?: "点上方按钮，看到「已排队」后返回桌面。系统省电时可能延迟。",
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
-                        color = StageInkPrimary
+                if (BuildConfig.DEBUG) {
+                    ReminderDiagnostics(
+                        enabled = hasSystemNotifPerm && dueImportance != NotificationManager.IMPORTANCE_NONE,
+                        lastCheckMillis = settings.lastPeriodicCheckMillis
                     )
-                    if (Build.MANUFACTURER.equals("Xiaomi", ignoreCase = true) ||
-                        Build.BRAND.equals("Redmi", ignoreCase = true)
-                    ) {
-                        Text(
-                            text = "一键清理后收不到？请为「${context.getString(com.jihuadingyue.app.R.string.app_name)}」单独开启自启动，并在手机管家的加速设置中锁定后台应用。",
-                            fontSize = 12.sp,
-                            lineHeight = 18.sp,
-                            color = StageInkSecondary
-                        )
-                    }
                 }
-                val lastCheck = if (settings.lastPeriodicCheckMillis == 0L) "暂无记录" else {
-                    Instant.ofEpochMilli(settings.lastPeriodicCheckMillis).atZone(ZoneId.systemDefault())
-                        .format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))
-                }
-                Text(
-                    text = buildString {
-                        append("上次周期巡检：$lastCheck")
-                        if (hasSystemNotifPerm) {
-                            if (dueImportance == NotificationManager.IMPORTANCE_NONE) {
-                                append("\n续费通知渠道已关闭，请在「通知渠道」中开启")
-                            } else if (dueImportance < NotificationManager.IMPORTANCE_HIGH) {
-                                append("\n续费提醒可能只在通知栏显示。需要横幅时，请在「通知渠道」中开启悬浮通知")
-                            }
-                            if (alertImportance == NotificationManager.IMPORTANCE_NONE) {
-                                append("\n余额与试用告警渠道已关闭，请在「通知渠道」中开启")
-                            }
-                        }
-                    },
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp,
-                    color = StageInkSecondary
-                )
 
                 GroupDivider()
 
                 SettingsSwitchRow(
-                    title = "储值卡差额与低水位告警",
-                    subtitle = "当预付卡余额不足支付近期账单或跌破安全线时高优提醒",
+                    title = "余额提醒",
+                    subtitle = "余额不足以支付近期账单或低于安全线时提醒",
                     checked = settings.notifyDeficitAlert,
                     onCheckedChange = onToggleNotifyDeficit
                 )
@@ -511,8 +453,8 @@ fun SettingsScreen(
                 GroupDivider()
 
                 SettingsSwitchRow(
-                    title = "免费试用转正保底强提醒",
-                    subtitle = "免费试用强制至少提前 3 天置顶进入首页舞台并推送预警",
+                    title = "试用转正提醒",
+                    subtitle = "至少提前 3 天提醒你试用即将结束",
                     checked = settings.notifyTrialAlert && settings.trialExtraGuard,
                     onCheckedChange = onToggleNotifyTrialAndGuard
                 )
@@ -520,8 +462,8 @@ fun SettingsScreen(
                 GroupDivider()
 
                 SettingsSwitchRow(
-                    title = "常规订阅续费到期通知",
-                    subtitle = "按各订阅设定的提前天数发送常规扣款提醒",
+                    title = "续费提醒",
+                    subtitle = "按每项订阅设置的时间提前提醒",
                     checked = settings.notifyRegularDue,
                     onCheckedChange = onToggleNotifyRegularDue
                 )
@@ -529,7 +471,7 @@ fun SettingsScreen(
                 GroupDivider()
 
                 SettingsChoiceRow(
-                    title = "新建订阅默认提醒提前量",
+                    title = "新订阅默认提前提醒",
                     options = listOf(0 to "当天", 1 to "1天", 3 to "3天", 5 to "5天", 7 to "7天"),
                     selectedCheck = { it == settings.defaultRemindDays },
                     onSelect = onChangeDefaultRemindDays
@@ -763,6 +705,55 @@ fun SettingsScreen(
             )
         }
     }
+}
+
+@Composable
+private fun ReminderDiagnostics(enabled: Boolean, lastCheckMillis: Long) {
+    val context = LocalContext.current
+    val app = context.applicationContext as? JiHuaApp
+    var foregroundAt by remember { mutableStateOf(0L) }
+    LifecycleResumeEffect(context) {
+        foregroundAt = app?.lastForegroundAt ?: 0L
+        onPauseOrDispose { }
+    }
+    TextButton(
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth(),
+        onClick = { SubscriptionCheckWorker.scheduleBackgroundTest(context) }
+    ) { Text("1 分钟后测试后台通知") }
+    if (app != null) {
+        val test by remember(app) { SubscriptionCheckWorker.backgroundTestStatus(app) }
+            .collectAsStateWithLifecycle(initialValue = null)
+        val due = test?.dueAt
+        var startNote by remember(foregroundAt, due) { mutableStateOf("") }
+        LaunchedEffect(foregroundAt, due) {
+            if (due != null && foregroundAt >= due && Build.VERSION.SDK_INT >= 35) {
+                val stopped = withContext(Dispatchers.IO) {
+                    runCatching {
+                        app.getSystemService(ActivityManager::class.java)
+                            .getHistoricalProcessStartReasons(1).firstOrNull()?.wasForceStopped()
+                    }.getOrNull()
+                }
+                startNote = when (stopped) {
+                    true -> "\n系统记录：最近一次启动前应用处于强行停止状态"
+                    false -> "\n最近一次启动记录未标记强行停止"
+                    null -> "\n未获取到系统启动记录"
+                }
+            }
+        }
+        Text(
+            text = test?.let { it.describe(foregroundAt) + startNote }
+                ?: "点上方按钮，看到「已排队」后返回桌面。系统省电时可能延迟。",
+            fontSize = 13.sp,
+            lineHeight = 19.sp,
+            color = StageInkPrimary
+        )
+    }
+    val lastCheck = if (lastCheckMillis == 0L) "暂无记录" else {
+        Instant.ofEpochMilli(lastCheckMillis).atZone(ZoneId.systemDefault())
+            .format(DateTimeFormatter.ofPattern("MM-dd HH:mm"))
+    }
+    Text("上次周期巡检：$lastCheck", fontSize = 12.sp, color = StageInkSecondary)
 }
 
 @Composable
